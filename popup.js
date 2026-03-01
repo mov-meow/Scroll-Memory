@@ -5,6 +5,48 @@ const persistToggle = document.getElementById("persistToggle");
 const clearBtn = document.getElementById("clearBtn");
 const savedCount = document.getElementById("savedCount");
 const currentStatus = document.getElementById("currentStatus");
+const statusText = document.getElementById("statusText");
+const themeToggle = document.getElementById("themeToggle");
+
+// Theme management
+async function loadTheme() {
+  try {
+    const result = await chrome.storage.local.get(["scrollMemoryTheme"]);
+    const theme = result.scrollMemoryTheme || "light";
+    applyTheme(theme);
+  } catch (error) {
+    console.error("Error loading theme:", error);
+  }
+}
+
+function applyTheme(theme) {
+  if (theme === "dark") {
+    document.body.classList.add("dark");
+    themeToggle.textContent = "☀️";
+    themeToggle.title = "Switch to light mode";
+  } else {
+    document.body.classList.remove("dark");
+    themeToggle.textContent = "🌙";
+    themeToggle.title = "Switch to dark mode";
+  }
+}
+
+async function toggleTheme() {
+  const isDark = document.body.classList.contains("dark");
+  const newTheme = isDark ? "light" : "dark";
+  applyTheme(newTheme);
+
+  try {
+    await chrome.storage.local.set({ scrollMemoryTheme: newTheme });
+  } catch (error) {
+    console.error("Error saving theme:", error);
+  }
+}
+
+// Update status badge
+function updateStatusBadge(enabled) {
+  statusText.textContent = enabled ? "Active" : "Paused";
+}
 
 // Load settings and stats
 async function loadData() {
@@ -14,8 +56,10 @@ async function loadData() {
       "scrollMemoryEnabled",
       "persistAcrossRestarts",
     ]);
-    enabledToggle.checked = settings.scrollMemoryEnabled !== false;
+    const isEnabled = settings.scrollMemoryEnabled !== false;
+    enabledToggle.checked = isEnabled;
     persistToggle.checked = settings.persistAcrossRestarts !== false;
+    updateStatusBadge(isEnabled);
 
     // Count saved positions
     const allData = await chrome.storage.local.get(null);
@@ -32,10 +76,13 @@ async function loadData() {
 
       if (currentData[currentKey]) {
         const scrollY = currentData[currentKey].y;
-        currentStatus.textContent =
-          scrollY > 0 ? `Saved at ${Math.round(scrollY)}px` : "Top of page";
+        if (scrollY > 0) {
+          currentStatus.textContent = `${Math.round(scrollY)}px`;
+        } else {
+          currentStatus.textContent = "Top";
+        }
       } else {
-        currentStatus.textContent = "Not saved yet";
+        currentStatus.textContent = "None";
       }
     }
   } catch (error) {
@@ -54,14 +101,6 @@ async function saveSetting(key, value) {
 
 // Clear all saved positions
 async function clearAllPositions() {
-  if (
-    !confirm(
-      "Are you sure you want to clear all saved scroll positions? This cannot be undone.",
-    )
-  ) {
-    return;
-  }
-
   try {
     const allData = await chrome.storage.local.get(null);
     const scrollKeys = Object.keys(allData).filter((key) =>
@@ -71,31 +110,31 @@ async function clearAllPositions() {
     if (scrollKeys.length > 0) {
       await chrome.storage.local.remove(scrollKeys);
       savedCount.textContent = "0";
-      currentStatus.textContent = "Not saved yet";
+      currentStatus.textContent = "None";
 
       // Show brief success message
-      const originalText = clearBtn.textContent;
-      clearBtn.textContent = "✓ Cleared!";
-      clearBtn.style.background = "#e8f5e9";
-      clearBtn.style.borderColor = "#4CAF50";
-      clearBtn.style.color = "#4CAF50";
+      const originalText = clearBtn.innerHTML;
+      clearBtn.innerHTML = '<span class="icon">✓</span> Cleared!';
+      clearBtn.style.background = "#f0fdf4";
+      clearBtn.style.borderColor = "#86efac";
+      clearBtn.style.color = "#16a34a";
 
       setTimeout(() => {
-        clearBtn.textContent = originalText;
+        clearBtn.innerHTML = originalText;
         clearBtn.style.background = "";
         clearBtn.style.borderColor = "";
         clearBtn.style.color = "";
-      }, 2000);
+      }, 1500);
     }
   } catch (error) {
     console.error("Error clearing positions:", error);
-    alert("Error clearing positions. Please try again.");
   }
 }
 
 // Event listeners
 enabledToggle.addEventListener("change", (e) => {
   saveSetting("scrollMemoryEnabled", e.target.checked);
+  updateStatusBadge(e.target.checked);
 });
 
 persistToggle.addEventListener("change", (e) => {
@@ -104,10 +143,16 @@ persistToggle.addEventListener("change", (e) => {
 
 clearBtn.addEventListener("click", clearAllPositions);
 
+themeToggle.addEventListener("click", toggleTheme);
+
 // Initialize
+loadTheme();
 loadData();
 
 // Reload stats when popup is opened
-chrome.storage.onChanged.addListener(() => {
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.scrollMemoryTheme) {
+    applyTheme(changes.scrollMemoryTheme.newValue);
+  }
   loadData();
 });

@@ -19,8 +19,19 @@
     return STORAGE_PREFIX + window.location.href;
   }
 
+  // Check if extension context is valid
+  function isExtensionContextValid() {
+    try {
+      return chrome.runtime && chrome.runtime.id;
+    } catch (e) {
+      return false;
+    }
+  }
+
   // Load settings from storage
   async function loadSettings() {
+    if (!isExtensionContextValid()) return;
+
     try {
       const result = await chrome.storage.local.get([
         "scrollMemoryEnabled",
@@ -29,13 +40,15 @@
       settings.enabled = result.scrollMemoryEnabled !== false; // Default true
       settings.persistAcrossRestarts = result.persistAcrossRestarts !== false; // Default true
     } catch (error) {
+      // Silently fail if extension context is invalidated
+      if (!isExtensionContextValid()) return;
       console.error("Scroll Memory: Error loading settings:", error);
     }
   }
 
   // Save scroll position
   async function saveScrollPosition() {
-    if (!settings.enabled) return;
+    if (!settings.enabled || !isExtensionContextValid()) return;
 
     const scrollY = window.scrollY || window.pageYOffset;
     const scrollX = window.scrollX || window.pageXOffset;
@@ -51,13 +64,19 @@
     try {
       await chrome.storage.local.set({ [key]: data });
     } catch (error) {
+      // Silently fail if extension context is invalidated (e.g., extension updated)
+      if (!isExtensionContextValid()) {
+        // Stop further execution if context is invalid
+        window.removeEventListener("scroll", handleScroll);
+        return;
+      }
       console.error("Scroll Memory: Error saving position:", error);
     }
   }
 
   // Restore scroll position
   async function restoreScrollPosition() {
-    if (!settings.enabled) return;
+    if (!settings.enabled || !isExtensionContextValid()) return;
 
     const key = getStorageKey();
 
@@ -78,6 +97,7 @@
         }
       }
     } catch (error) {
+      if (!isExtensionContextValid()) return;
       console.error("Scroll Memory: Error restoring position:", error);
     }
   }
